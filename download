@@ -1,0 +1,202 @@
+import React from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { GitBranch, GitFork, Sparkles, Heart, HelpCircle, Calendar, ArrowRight, Zap } from 'lucide-react';
+import { TimelineUniverse, TimelineEvent } from '../types';
+
+interface TimeTreeViewProps {
+  universes: TimelineUniverse[];
+  currentTimelineId: string;
+  onSwitchTimeline: (id: string) => void;
+  allEvents: TimelineEvent[];
+}
+
+export default function TimeTreeView({
+  universes,
+  currentTimelineId,
+  onSwitchTimeline,
+  allEvents,
+}: TimeTreeViewProps) {
+  
+  // Recursively build the tree hierarchy
+  // Let's group universes by their parent ID to make recursive rendering super clean
+  const buildTree = (parentId: string | undefined): { universe: TimelineUniverse; children: any[] }[] => {
+    return universes
+      .filter((u) => (parentId === undefined ? !u.parentTimelineId || u.parentTimelineId === 'main' : u.parentTimelineId === parentId))
+      .map((u) => ({
+        universe: u,
+        children: u.id === 'main' ? buildTree('main') : buildTree(u.id),
+      }));
+  };
+
+  // The root list contains the "main" timeline
+  const mainUniverseObj = universes.find((u) => u.id === 'main');
+  const treeRoots = mainUniverseObj 
+    ? [{ universe: mainUniverseObj, children: buildTree('main') }]
+    : [];
+
+  // Helper to find the story event and choice that branched this universe
+  const getBranchContext = (univ: TimelineUniverse) => {
+    if (!univ.parentEventId || !univ.parentChoiceId) return null;
+    
+    const parentEvent = allEvents.find((e) => e.id === univ.parentEventId);
+    if (!parentEvent) return null;
+
+    // Branches could be in standard branches, branches_by_shixiaolv, or branches_by_wuzhiqin
+    const allChoices = [
+      ...(parentEvent.branches || []),
+      ...(parentEvent.branches_by_shixiaolv || []),
+      ...(parentEvent.branches_by_wuzhiqin || []),
+    ];
+    
+    const parentChoice = allChoices.find((c) => c.id === univ.parentChoiceId);
+    if (!parentChoice) return null;
+
+    return {
+      eventTitle: parentEvent.title,
+      eventDate: parentEvent.date,
+      choiceText: parentChoice.text,
+      creator: univ.creatorPerspective || '系统',
+    };
+  };
+
+  // Render a single node and its sub-branches recursively
+  const renderTreeNode = (
+    node: { universe: TimelineUniverse; children: any[] },
+    level: number = 0
+  ): React.ReactNode => {
+    const { universe, children } = node;
+    const isCurrent = currentTimelineId === universe.id;
+    const eventCount = allEvents.filter((e) => (e.timelineId || 'main') === universe.id).length;
+    const context = getBranchContext(universe);
+
+    return (
+      <div key={universe.id} className="relative select-none">
+        
+        {/* The Universe Card Container */}
+        <div className="flex items-start gap-3 mt-4 relative">
+          
+          {/* Connecting Branch lines */}
+          {level > 0 && (
+            <div className="absolute -left-6 top-6 w-6 h-0 border-t-2 border-dashed border-purple-300" />
+          )}
+
+          <motion.div
+            whileHover={{ scale: 1.01, y: -2 }}
+            transition={{ type: 'spring', stiffness: 350, damping: 20 }}
+            className={`w-full bg-white border rounded-2xl p-4 md:p-5 relative overflow-hidden transition-all duration-300 shadow-sm ${
+              isCurrent
+                ? 'border-purple-400 ring-2 ring-purple-100/70 bg-[#FAF7FD]'
+                : 'border-stone-200 hover:border-purple-300 hover:shadow-md'
+            }`}
+          >
+            {/* Ambient Background glow for current universe */}
+            {isCurrent && (
+              <div className="absolute -right-16 -bottom-16 w-36 h-36 bg-purple-100/40 rounded-full blur-3xl animate-pulse" />
+            )}
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
+              <div className="space-y-1.5 flex-1">
+                
+                {/* Level / Status tags */}
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider ${
+                    universe.id === 'main'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-purple-100 text-purple-800'
+                  }`}>
+                    {universe.id === 'main' ? '★ 基准时空' : `平行世界级 · 层级 ${level}`}
+                  </span>
+                  
+                  {isCurrent && (
+                    <span className="bg-emerald-100 text-emerald-800 text-[9px] font-extrabold px-2 py-0.5 rounded-md flex items-center gap-1">
+                      <Sparkles className="w-2.5 h-2.5 text-emerald-600 fill-emerald-600 shrink-0" />
+                      当前在此维度
+                    </span>
+                  )}
+
+                  <span className="bg-stone-100 text-stone-600 text-[9px] font-bold px-2 py-0.5 rounded-md">
+                    📅 {eventCount} 个回忆事件
+                  </span>
+                </div>
+
+                {/* Universe Name */}
+                <h4 className="font-extrabold text-stone-800 text-sm md:text-base flex items-center gap-1.5">
+                  <GitBranch className={`w-4 h-4 ${isCurrent ? 'text-purple-600 animate-pulse' : 'text-stone-400'}`} />
+                  <span>{universe.name}</span>
+                </h4>
+
+                {/* Split Context Details */}
+                {context && (
+                  <div className="bg-stone-50/70 rounded-xl p-2.5 px-3 border border-stone-200/60 mt-2 text-[10.5px] leading-relaxed text-stone-500 space-y-1">
+                    <div className="font-bold text-[#8c7a6e] flex items-center gap-1">
+                      <GitFork className="w-3 h-3 text-purple-400 shrink-0" />
+                      <span>由「{context.creator}」在【{context.eventTitle}】中触发：</span>
+                    </div>
+                    <div className="italic text-stone-700 bg-white/80 p-1.5 px-2 rounded border border-stone-100 font-medium">
+                      “{context.choiceText}”
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Action - Interdimensional Teleportation button */}
+              <div className="shrink-0 pt-2 sm:pt-0">
+                {isCurrent ? (
+                  <button
+                    disabled
+                    className="w-full sm:w-auto bg-stone-100 border border-stone-200 text-stone-400 text-xs font-bold px-4 py-2 rounded-xl flex items-center justify-center gap-1.5 cursor-not-allowed select-none"
+                  >
+                    🚀 维度锚定中
+                  </button>
+                ) : (
+                  <motion.button
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => onSwitchTimeline(universe.id)}
+                    className="w-full sm:w-auto bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs px-4 py-2 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all"
+                  >
+                    <span>🚀 ENTER</span>
+                  </motion.button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        </div>
+
+        {/* Children Sub-branches */}
+        {children && children.length > 0 && (
+          <div className="pl-6 md:pl-8 border-l border-dashed border-purple-200/80 ml-6 mt-1 space-y-2">
+            {children.map((childNode) => renderTreeNode(childNode, level + 1))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      
+      {/* TimeTree Introductions Panel */}
+      <div className="bg-gradient-to-tr from-purple-100/20 via-rose-100/10 to-amber-100/10 border border-purple-200/50 p-5 rounded-3xl space-y-2">
+        <h3 className="font-black text-purple-900 text-sm flex items-center gap-1.5">
+          <GitBranch className="w-4 h-4 text-purple-600 shrink-0" />
+          <span>Time tree is branching……</span>
+        </h3>
+        <p className="text-xs text-purple-800/80 leading-relaxed font-semibold">
+          Decision made，ending changed… 每一个选择将时空交错，创造出全新的【parallel universe】，尽情探索吧！
+        </p>
+      </div>
+
+      {/* Hierarchical tree root rendering */}
+      <div className="space-y-4">
+        {treeRoots.length > 0 ? (
+          treeRoots.map((rootNode) => renderTreeNode(rootNode, 0))
+        ) : (
+          <div className="text-center py-10 text-stone-400 text-xs font-semibold bg-white border border-stone-200 rounded-3xl p-6">
+            暂无时间树数据
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

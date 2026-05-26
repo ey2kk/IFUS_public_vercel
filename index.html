@@ -1,0 +1,123 @@
+import { IFUSUser, IFUSCouple, TimelineEvent, TimelineUniverse } from './types';
+
+export interface CloudStatus {
+  success: boolean;
+  isCloudConnected: boolean;
+  provider: string;
+}
+
+export interface SharedCoupleData {
+  events: TimelineEvent[] | null;
+  universes: TimelineUniverse[] | null;
+  playedChoices: Record<string, string> | null;
+  currentTimelineId: string | null;
+}
+
+// Check with server to see if a cloud DB is active
+export async function getCloudStatus(): Promise<CloudStatus> {
+  try {
+    const res = await fetch('/api/sync?action=GET_STATUS');
+    if (!res.ok) throw new Error('Network response not ok');
+    return await res.json();
+  } catch (err) {
+    return { success: false, isCloudConnected: false, provider: 'Offline (Local storage fallback)' };
+  }
+}
+
+// Fetch global state (user listings and registered couples)
+export async function fetchGlobalState(): Promise<{ usersRegistry: IFUSUser[]; couplesRegistry: IFUSCouple[] } | null> {
+  try {
+    const res = await fetch('/api/sync?action=GET_GLOBAL_STATE');
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.success) {
+      return {
+        usersRegistry: data.usersRegistry || [],
+        couplesRegistry: data.couplesRegistry || []
+      };
+    }
+  } catch (e) {
+    console.error('[CloudSync] Global state pull failed:', e);
+  }
+  return null;
+}
+
+// Push updated users registry
+export async function saveCloudUsers(usersRegistry: IFUSUser[]): Promise<boolean> {
+  try {
+    const res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'SAVE_USERS_REGISTRY', usersRegistry })
+    });
+    const parsed = await res.json();
+    return !!parsed.success;
+  } catch (e) {
+    console.error('[CloudSync] Users upload failed:', e);
+    return false;
+  }
+}
+
+// Push updated couples registry
+export async function saveCloudCouples(couplesRegistry: IFUSCouple[]): Promise<boolean> {
+  try {
+    const res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'SAVE_COUPLES_REGISTRY', couplesRegistry })
+    });
+    const parsed = await res.json();
+    return !!parsed.success;
+  } catch (e) {
+    console.error('[CloudSync] Couples upload failed:', e);
+    return false;
+  }
+}
+
+// Fetch couple isolated sandbox state
+export async function fetchCoupleState(coupleId: string): Promise<SharedCoupleData | null> {
+  try {
+    const res = await fetch(`/api/sync?action=GET_COUPLE_STATE&coupleId=${encodeURIComponent(coupleId)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.success && data.data) {
+      return {
+        events: data.data.events,
+        universes: data.data.universes,
+        playedChoices: data.data.playedChoices,
+        currentTimelineId: data.data.currentTimelineId
+      };
+    }
+  } catch (e) {
+    console.error('[CloudSync] Couple state pull failed:', e);
+  }
+  return null;
+}
+
+// Push couple isolated sandbox state
+export async function saveCoupleState(
+  coupleId: string,
+  fields: {
+    events?: TimelineEvent[];
+    universes?: TimelineUniverse[];
+    playedChoices?: Record<string, string>;
+    currentTimelineId?: string;
+  }
+): Promise<boolean> {
+  try {
+    const res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'SAVE_COUPLE_STATE',
+        coupleId,
+        ...fields
+      })
+    });
+    const parsed = await res.json();
+    return !!parsed.success;
+  } catch (e) {
+    console.error('[CloudSync] Couple state push failed:', e);
+    return false;
+  }
+}
